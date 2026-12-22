@@ -66,6 +66,7 @@ function show(h) { V.innerHTML = h; window.scrollTo(0, 0); }
 function on(id, f) { var e = document.getElementById(id); if (e) e.onclick = f; }
 function say(s) { SAY.textContent = s; }
 function sign(t) { return '<div class="sign"><i lang="ga">' + esc(t.irish) + '</i><b>' + esc(t.name) + '</b>' + (t.county ? '<i>Co. ' + esc(t.county) + '</i>' : '') + '</div>'; }
+var ABOUT = '<a class="link" href="https://thebrandgeeks.com/townies/" target="_blank" rel="noopener"><small>Brought to you by The Brand Geeks</small></a>';
 var LOGO = '<img class="mark" src="logo.svg" width="1000" height="400" alt="Townies: how far are we from town…">';
 function mapSvg(inner, play) {
   return '<svg id="m" class="' + (play ? 'play' : '') + '" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Map of Ireland"><rect width="' + W + '" height="' + H + '" fill="#bcdde8"/><path d="' + window.TOWNIES_MAP + '" fill="#86bd6f" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>' + inner + '</svg>';
@@ -104,7 +105,7 @@ function home() {
     show(LOGO + '<h2>No. ' + g.number + ': ' + esc(g.theme) + '</h2>' +
       (n && !g.finished ? '<p>You’ve ' + n + ' of 7 done, with ' + g.total + ' points so far.</p>'
         : '<p>Seven towns. Drop a pin on the map where you think each one is. You get ' + SECS + ' seconds, and quicker is worth more. Leave the page while the clock is running and you get zero.</p>') +
-      '<button id="a">' + (g.finished ? 'See my score: ' + g.total : n ? 'Carry on' : 'Play today’s seven') + '</button>' + leagueList() + '<a class="link" href="privacy.html">Privacy: what we keep about you, and credits</a>');
+      '<button id="a">' + (g.finished ? 'See my score: ' + g.total : n ? 'Carry on' : 'Play today’s seven') + '</button>' + leagueList() + '<a class="link" href="privacy.html">Privacy: what we keep about you, and credits</a>' + ABOUT);
     on('a', g.finished ? end : ready);
     wireLeagues();
   }, function () { stuck(home); });
@@ -190,7 +191,7 @@ function end() {
   var txt = message();
   show('<div class="sign"><i>No. ' + G.number + ', ' + esc(G.theme) + '</i><b class="big">' + G.total + '</b><i>out of 7,000</i></div><p id="all" hidden></p><ul>' +
     G.rounds.map(function (o) { return '<li class="row"><span>' + esc(o.name) + (o.county ? '<br><small>Co. ' + esc(o.county) + '</small>' : '') + '</span><span>' + dist(o) + ' <b>+' + o.points + '</b></span></li>'; }).join('') +
-    '</ul>' + (G.link ? '<p>' + esc(G.link) + '</p>' : '') + '<button id="sh">Share my score</button>' + leagueList() + '<button class="s" id="h">Back to start</button><p>Seven new ones tomorrow.</p>');
+    '</ul>' + (G.link ? '<p>' + esc(G.link) + '</p>' : '') + '<button id="sh">Share my score</button>' + leagueList() + '<button class="s" id="h">Back to start</button><p>Seven new ones tomorrow.</p>' + ABOUT);
   say(G.total + ' points out of 7,000.');
   on('h', home);
   on('sh', function () { share('sh', txt); });
