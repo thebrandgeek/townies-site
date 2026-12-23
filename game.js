@@ -69,16 +69,21 @@ function sign(t) { return '<div class="sign"><i lang="ga">' + esc(t.irish) + '</
 var ABOUT = '<a class="link" href="https://thebrandgeeks.com/townies/" target="_blank" rel="noopener"><small>Brought to you by The Brand Geeks</small></a>';
 var LOGO = '<img class="mark" src="logo.svg" width="1000" height="400" alt="Townies: how far are we from town…">';
 function mapSvg(inner, play) {
-  return '<svg id="m" class="' + (play ? 'play' : '') + '" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Map of Ireland"><rect width="' + W + '" height="' + H + '" fill="#bcdde8"/><path d="' + window.TOWNIES_MAP + '" fill="#86bd6f" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>' + inner + '</svg>';
+  return '<svg id="m" class="' + (play ? 'play' : '') + '" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Map of Ireland"><rect width="' + W + '" height="' + H + '" fill="#bcdde8"/><path d="' + window.TOWNIES_MAP + '" fill="#86bd6f" stroke="#fff" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>' + inner + '</svg>';
 }
-function pin(x, y) {
-  return '<g transform="translate(' + x.toFixed(1) + ' ' + y.toFixed(1) + ')"><path d="M0 0C-5-14-16-20-16-33a16 16 0 1 1 32 0C16-20 5-14 0 0Z" fill="' + RED + '" stroke="#fff" stroke-width="2.5"/><circle cy="-33" r="5.5" fill="#fff"/></g>';
+function pin(x, y, z) {
+  return '<g transform="translate(' + x.toFixed(1) + ' ' + y.toFixed(1) + ') scale(' + 1 / (z || 1) + ')"><path d="M0 0C-5-14-16-20-16-33a16 16 0 1 1 32 0C16-20 5-14 0 0Z" fill="' + RED + '" stroke="#fff" stroke-width="2.5"/><circle cy="-33" r="5.5" fill="#fff"/></g>';
 }
 function dist(o) {
   if (o.status === 'left') return 'Left the page';
   if (o.status === 'late') return 'Signal too slow';
   if (o.km === null) return 'No pin';
   return o.km < 1 ? 'Bang on' : Math.round(o.km) + ' km off';
+}
+/* Days in a row with all seven finished. The server counts them; finishing today's game adds one. */
+function streakLine() {
+  var n = G.streak;
+  return !n ? '' : '<p>' + (n > 1 ? '🔥 <b>' + n + ' days in a row.</b> Play tomorrow to make it ' + (n + 1) + '.' : '🔥 <b>Day 1 of your streak.</b> Play tomorrow to keep it going.') + '</p>';
 }
 function dots(rs) {
   return rs.map(function (o) { return o.km === null ? '⚫' : o.km < 15 ? '🟢' : o.km < 50 ? '🟡' : o.km < 100 ? '🟠' : '🔴'; }).join('');
@@ -105,13 +110,15 @@ function home() {
     show(LOGO + '<h2>No. ' + g.number + ': ' + esc(g.theme) + '</h2>' +
       (n && !g.finished ? '<p>You’ve ' + n + ' of 7 done, with ' + g.total + ' points so far.</p>'
         : '<p>Seven towns. Drop a pin on the map where you think each one is. You get ' + SECS + ' seconds, and quicker is worth more. Leave the page while the clock is running and you get zero.</p>') +
-      '<button id="a">' + (g.finished ? 'See my score: ' + g.total : n ? 'Carry on' : 'Play today’s seven') + '</button>' + leagueList() + '<a class="link" href="privacy.html">Privacy: what we keep about you, and credits</a>' + ABOUT);
+      (!g.finished && g.streak > 1 ? '<p>🔥 <b>You’re on a ' + g.streak + '-day streak.</b> Finish today’s seven to keep it.</p>' : '') +
+      '<button id="a">' + (g.finished ? 'See my score: ' + g.total : n ? 'Carry on' : 'Play today’s seven') + '</button>' + leagueList() + '<a class="link" href="privacy.html">Privacy: what we keep about you, and credits</a><button class="link" id="mv">Move to another phone</button>' + ABOUT);
+    on('mv', moving);
     on('a', g.finished ? end : ready);
     wireLeagues();
   }, function () { stuck(home); });
 }
 function ready() {
-  show('<h2>Ready?</h2><p>The clock starts as soon as you tap.</p><button id="n">Start the clock</button>');
+  show('<h2>Ready?</h2><p>The clock starts as soon as you tap.</p><p>To be more exact, pinch or scroll to zoom, or tap + to zoom in on your pin.</p><button id="n">Start the clock</button>');
   on('n', next);
 }
 function next() {
@@ -125,20 +132,98 @@ function next() {
 }
 function play(t) {
   var pos = null, end = performance.now() + t.seconds_left * 1000, done = false, down = false, raf;
-  show(sign(t) + '<div class="row"><span>Town ' + t.round + ' of 7</span><b id="s"></b></div><div class="bar" id="bar"><div></div></div>' + mapSvg('<g id="pp"></g>', true) + '<button id="k" disabled>Tap the map</button>');
+  show(sign(t) + '<div class="row"><span>Town ' + t.round + ' of 7</span><b id="s"></b></div><div class="bar" id="bar"><div></div></div>' + '<div class="map">' + mapSvg('<g id="pp"></g>', true) +
+    '<svg class="mini" id="mini" viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true" hidden><path d="' + window.TOWNIES_MAP + '" fill="#86bd6f"/><rect id="mr" fill="none" stroke="#10231b" stroke-width="16"/><circle id="mp" r="22" fill="' + RED + '"/></svg><div class="zoom"><button id="zf" class="s" hidden>Full map</button><button id="zi" class="s" aria-label="Zoom in">+</button><button id="zo" class="s" aria-label="Zoom out" disabled>−</button></div></div><button id="k" disabled>Tap the map</button>');
   say(t.name + '. ' + SECS + ' seconds.');
   var m = document.getElementById('m'), k = document.getElementById('k'), bar = document.getElementById('bar'), sc = document.getElementById('s');
+  /* What part of the map is showing: z times bigger, with its top left corner at vx, vy. */
+  var MAX = 4, z = 1, vx = 0, vy = 0;
+  function keep(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
+  /* Where on the box a finger is, from 0 to 1 each way. */
+  function spot(cx, cy) {
+    var r = m.getBoundingClientRect(), q = Math.min(r.width / W, r.height / H);
+    return [(cx - r.left - (r.width - W * q) / 2) / q / W, (cy - r.top - (r.height - H * q) / 2) / q / H];
+  }
+  function under(f) { return [vx + f[0] * W / z, vy + f[1] * H / z]; }
+  function draw() {
+    document.getElementById('pp').innerHTML = pos ? pin(pos[0], pos[1], z) : '';
+    var mp = document.getElementById('mp');
+    mp.setAttribute('r', pos ? 22 : 0);
+    if (pos) { mp.setAttribute('cx', pos[0]); mp.setAttribute('cy', pos[1]); }
+    k.disabled = !pos; k.textContent = pos ? 'Lock it in' : 'Tap the map';
+  }
+  /* Zoom to nz, keeping map point p at spot f. */
+  function look(nz, p, f) {
+    if (done) return;
+    z = keep(nz, 1, MAX);
+    vx = keep(p[0] - f[0] * W / z, 0, W - W / z); vy = keep(p[1] - f[1] * H / z, 0, H - H / z);
+    m.setAttribute('viewBox', vx + ' ' + vy + ' ' + W / z + ' ' + H / z);
+    /* The little map in the corner shows which part you're looking at. */
+    var mr = document.getElementById('mr');
+    mr.setAttribute('x', vx); mr.setAttribute('y', vy); mr.setAttribute('width', W / z); mr.setAttribute('height', H / z);
+    document.getElementById('mini').toggleAttribute('hidden', z === 1);
+    document.getElementById('zf').hidden = document.getElementById('zo').disabled = z === 1;
+    document.getElementById('zi').disabled = z === MAX;
+    draw();
+  }
   function put(e) {
     if (done) return;
-    var r = m.getBoundingClientRect(), q = Math.min(r.width / W, r.height / H);
-    var x = (e.clientX - r.left - (r.width - W * q) / 2) / q, y = (e.clientY - r.top - (r.height - H * q) / 2) / q;
-    pos = [Math.max(0, Math.min(W, x)), Math.max(0, Math.min(H, y))];
-    document.getElementById('pp').innerHTML = pin(pos[0], pos[1]);
-    k.disabled = false; k.textContent = 'Lock it in';
+    var p = under(spot(e.clientX, e.clientY));
+    pos = [keep(p[0], 0, W), keep(p[1], 0, H)];
+    draw();
   }
-  m.onpointerdown = function (e) { down = true; try { m.setPointerCapture(e.pointerId); } catch (x) {} put(e); };
-  m.onpointermove = function (e) { if (down) put(e); };
-  m.onpointerup = m.onpointercancel = function () { down = false; };
+  /* One finger moves the pin. Two fingers zoom and slide the map, and never leave a pin behind. */
+  var fingers = {}, pinch = null, before = null, landed = 0;
+  function two() {
+    var a = Object.keys(fingers).slice(0, 2).map(function (i) { return fingers[i]; });
+    return { gap: Math.max(1, Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1])), f: spot((a[0][0] + a[1][0]) / 2, (a[0][1] + a[1][1]) / 2) };
+  }
+  function grip() { var t = two(); pinch = { gap: t.gap, z: z, p: under(t.f) }; }
+  function count() { return Object.keys(fingers).length; }
+  m.onpointerdown = function (e) {
+    if (done) return;
+    fingers[e.pointerId] = [e.clientX, e.clientY];
+    try { m.setPointerCapture(e.pointerId); } catch (x) {}
+    if (count() === 1) { before = pos; landed = performance.now(); down = true; put(e); return; }
+    /* The first finger of a pinch put a pin down, so take it back. After half a second it was meant. */
+    if (down && performance.now() - landed < 500) pos = before;
+    down = false;
+    grip(); draw();
+  };
+  m.onpointermove = function (e) {
+    if (!fingers[e.pointerId]) return;
+    fingers[e.pointerId] = [e.clientX, e.clientY];
+    if (down) put(e);
+    else if (pinch && count() > 1) { var t = two(); look(pinch.z * t.gap / pinch.gap, pinch.p, t.f); }
+  };
+  m.onpointerup = m.onpointercancel = function (e) {
+    delete fingers[e.pointerId];
+    if (count() > 1) grip(); else pinch = null;
+    down = false;
+  };
+  m.addEventListener('wheel', function (e) {
+    if (z === 1 && e.deltaY > 0 && !e.ctrlKey) return;      /* already the full map, so let the page scroll */
+    e.preventDefault();
+    var f = spot(e.clientX, e.clientY);
+    look(z * Math.exp(-e.deltaY * (e.deltaMode ? 16 : 1) * (e.ctrlKey ? .01 : .0025)), under(f), f);
+  }, { passive: false });
+  /* Safari on a Mac has its own events for a trackpad pinch. */
+  var z0 = 1;
+  m.addEventListener('gesturestart', function (e) { e.preventDefault(); z0 = z; });
+  m.addEventListener('gesturechange', function (e) {
+    e.preventDefault();
+    if (count()) return;
+    var f = spot(e.clientX, e.clientY);
+    look(z0 * e.scale, under(f), f);
+  });
+  function step(by) {
+    var mid = [.5, .5], p = under(mid);
+    if (by > 1 && pos && pos[0] >= vx && pos[0] <= vx + W / z && pos[1] >= vy && pos[1] <= vy + H / z) p = pos;
+    look(z * by, p, mid);
+  }
+  on('zi', function () { step(2); });
+  on('zo', function () { step(.5); });
+  on('zf', function () { look(1, [0, 0], [0, 0]); });
   function fin(left, gone) {
     if (done) return;
     done = true;
@@ -148,7 +233,7 @@ function play(t) {
     var p = pos && ll(pos[0], pos[1]);
     var body = { p_day: G.day, p_round: t.round, p_lat: p ? p[0] : null, p_lng: p ? p[1] : null, p_left: left, p_gone: !!gone };
     (function send() {
-      ask('townies_lock', body).then(function (o) { G.rounds.push(o); G.total += o.points; if (o.link) G.link = o.link; reveal(o); },
+      ask('townies_lock', body).then(function (o) { G.rounds.push(o); G.total += o.points; if (o.round === 7 && G.streak !== undefined) G.streak++; if (o.link) G.link = o.link; reveal(o); },
         function (e) { if (e.said) home(); else stuck(send); });
     })();
   }
@@ -184,18 +269,19 @@ function message(link) {
   var hit = pinned.filter(function (o) { return o.km < 15; }).length;
   var line = hit === 7 ? 'All 7 towns within 15 km' : hit ? hit + ' of 7 towns within 15 km'
     : pinned.length ? 'Closest pin: ' + Math.min.apply(null, pinned.map(function (o) { return Math.round(o.km); })) + ' km off' : 'Not one pin on the map';
-  return '📍 *Townies No. ' + G.number + ': ' + G.theme + '*\n\n' + dots(G.rounds) + '\n*' + G.total.toLocaleString('en-IE') + '* out of 7,000\n🎯 ' + line +
+  return '📍 *Townies No. ' + G.number + ': ' + G.theme + '*\n\n' + dots(G.rounds) + '\n*' + G.total.toLocaleString('en-IE') + '* out of 7,000\n🎯 ' + line + (G.streak > 1 ? '\n🔥 ' + G.streak + '-day streak' : '') +
     '\n\nThink you know Ireland better? You get the same seven towns:\n' + (link || HERE);
 }
 function end() {
   var txt = message();
-  show('<div class="sign"><i>No. ' + G.number + ', ' + esc(G.theme) + '</i><b class="big">' + G.total + '</b><i>out of 7,000</i></div><p id="all" hidden></p><ul>' +
+  show('<div class="sign"><i>No. ' + G.number + ', ' + esc(G.theme) + '</i><b class="big">' + G.total + '</b><i>out of 7,000</i></div><p id="all" hidden></p>' + streakLine() + '<ul>' +
     G.rounds.map(function (o) { return '<li class="row"><span>' + esc(o.name) + (o.county ? '<br><small>Co. ' + esc(o.county) + '</small>' : '') + '</span><span>' + dist(o) + ' <b>+' + o.points + '</b></span></li>'; }).join('') +
-    '</ul>' + (G.link ? '<p>' + esc(G.link) + '</p>' : '') + '<button id="sh">Share my score</button>' + leagueList() + '<button class="s" id="h">Back to start</button><p>Seven new ones tomorrow.</p>' + ABOUT);
+    '</ul>' + (G.link ? '<p>' + esc(G.link) + '</p>' : '') + '<button id="sh">Share my score</button><button class="s" id="pic" hidden>Share a picture</button>' + leagueList(true) + '<button class="s" id="h">Back to start</button><p>Seven new ones tomorrow.</p>' + ABOUT);
   say(G.total + ' points out of 7,000.');
   on('h', home);
   on('sh', function () { share('sh', txt); });
   wireLeagues();
+  picture();
   ask('townies_everyone', {}).then(function (e) {
     var p = document.getElementById('all');
     if (!e || !p) return;
@@ -216,6 +302,58 @@ function share(id, txt) {
   else copy();
 }
 
+/* A picture for Instagram, Facebook and the like. Drawn on the phone and never sent to us.
+   No town names on it, so it can't spoil the day. The middle is kept clear of where Instagram puts its buttons. */
+function picture() {
+  var g = G, c = document.createElement('canvas'), x = c.getContext('2d'), w = 1080, h = 1920;
+  c.width = w; c.height = h;
+  function text(t, y, size, weight, colour, italic) {
+    var s = size;
+    do { x.font = (italic ? 'italic ' : '') + weight + ' ' + s + 'px Overpass, Arial, sans-serif'; s -= 2; } while (x.measureText(t).width > 860 && s > 20);
+    x.fillStyle = colour; x.textAlign = 'center'; x.fillText(t, w / 2, y);
+  }
+  function box(l, t, bw, bh, r) { x.beginPath(); x.moveTo(l + r, t); x.arcTo(l + bw, t, l + bw, t + bh, r); x.arcTo(l + bw, t + bh, l, t + bh, r); x.arcTo(l, t + bh, l, t, r); x.arcTo(l, t, l + bw, t, r); x.closePath(); }
+  var logo = fetch('logo.svg').then(function (r) { if (!r.ok) throw new Error('logo'); return r.text(); }).then(function (t) {
+    /* Some browsers won't draw an SVG that doesn't say its size. */
+    return new Promise(function (ok, no) { var i = new Image(); i.onload = function () { ok(i); }; i.onerror = no; i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(t.replace('<svg ', '<svg width="1000" height="400" ')); });
+  });
+  var fonts = document.fonts ? Promise.all(['800 40px Overpass', '500 40px Overpass', 'italic 500 40px Overpass'].map(function (f) { return document.fonts.load(f); })).catch(function () {}) : null;
+  Promise.all([logo, fonts]).then(function (a) {
+    x.fillStyle = '#bcdde8'; x.fillRect(0, 0, w, h);
+    x.save(); x.translate(-60, 190); x.scale(2, 2); x.globalAlpha = .28; x.fillStyle = '#86bd6f'; x.fill(new Path2D(window.TOWNIES_MAP)); x.restore();
+    x.drawImage(a[0], 100, 330, 880, 352);
+    x.fillStyle = '#00603a'; box(100, 740, 880, 470, 34); x.fill();
+    x.strokeStyle = '#fff'; x.lineWidth = 7; box(116, 756, 848, 438, 24); x.stroke();
+    text('No. ' + g.number + ': ' + g.theme, 850, 50, 500, '#fff', true);
+    text(g.total.toLocaleString('en-IE'), 1050, 210, 800, '#fff');
+    text('out of 7,000', 1140, 50, 500, '#fff', true);
+    g.rounds.forEach(function (o, i) {
+      x.beginPath(); x.arc(w / 2 + (i - 3) * 118, 1300, 44, 0, 7);
+      x.fillStyle = o.km === null ? '#10231b' : o.km < 15 ? '#1f9d4d' : o.km < 50 ? '#ffcf1a' : o.km < 100 ? '#f08a24' : RED; x.fill();
+      x.lineWidth = 7; x.strokeStyle = '#fff'; x.stroke();
+    });
+    if (g.streak > 1) text('🔥 ' + g.streak + '-day streak', 1440, 60, 800, '#10231b');
+    x.fillStyle = '#ffcf1a'; box(290, 1490, 500, 116, 24); x.fill();
+    text('townies.ie', 1569, 64, 800, '#10231b');
+    return new Promise(function (ok) { c.toBlob(ok, 'image/png'); });
+  }).then(function (blob) {
+    var b = document.getElementById('pic');
+    if (!b || !blob) return;
+    var name = 'townies-' + g.number + '.png', file = null;
+    try { file = new File([blob], name, { type: 'image/png' }); } catch (e) {}
+    var can = file && navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia('(pointer:coarse)').matches;
+    if (!can) b.textContent = 'Save a picture to share';
+    b.hidden = false;
+    function save() {
+      var l = document.createElement('a'); l.href = URL.createObjectURL(blob); l.download = name; document.body.appendChild(l); l.click(); l.remove();
+      setTimeout(function () { URL.revokeObjectURL(l.href); }, 10000);
+      b.textContent = 'Saved to your downloads';
+    }
+    /* The picture is ready before the tap, because phones only allow sharing straight after one. */
+    b.onclick = function () { if (can) navigator.share({ files: [file] }).catch(function (e) { if (e.name !== 'AbortError') save(); }); else save(); };
+  }).catch(function () {});
+}
+
 /* ---------- leagues ---------- */
 var WRONG = {
   name_length: 'That one doesn’t fit. Nicknames are 2 to 14 letters, league names 2 to 30.',
@@ -228,10 +366,14 @@ var WRONG = {
 };
 function people(n) { return n === 1 ? '1 player' : n + ' players'; }
 function leagueLink(l) { return HERE + '?league=' + l.code; }
-function leagueList() {
-  return '<h2>Leagues</h2>' + (MINE.leagues.length ? '' : '<p>Take on the family, the club or the office. Start a league and send them the link.</p>') +
+/* On the results, ask anyone who hasn't started a league of their own to start one. */
+function nudgeable() { return MINE.started === undefined ? !MINE.leagues.length : !MINE.started; }
+function leagueList(results) {
+  var nudge = results && nudgeable();
+  return '<h2>Leagues</h2>' + (MINE.leagues.length || nudge ? '' : '<p>Take on the family, the club or the office. Start a league and send them the link.</p>') +
     MINE.leagues.map(function (l, i) { return '<button class="s row" data-l="' + i + '"><span>' + esc(l.name) + '</span><small>' + people(l.members) + '</small></button>'; }).join('') +
-    '<button class="s" id="nl">Start a league</button>';
+    (nudge ? '<div class="nudge"><h2>Now start one for your own crowd</h2><p>The family, the club, the gang from school. Name it, send them the link, and see who really knows their own country.</p><button id="nl">Start a league</button></div>'
+      : '<button class="s" id="nl">Start a league</button>');
 }
 function wireLeagues() {
   [].forEach.call(document.querySelectorAll('[data-l]'), function (b) { b.onclick = function () { league(MINE.leagues[b.getAttribute('data-l')]); }; });
@@ -260,7 +402,7 @@ function startLeague() {
     '<button id="go">Start the league</button></form><button class="s" id="h">Back to start</button>');
   document.getElementById('f').onsubmit = function (e) {
     e.preventDefault();
-    submit('townies_start_league', { p_nickname: val('nick'), p_name: val('ln') }, league);
+    submit('townies_start_league', { p_nickname: val('nick'), p_name: val('ln') }, function (l) { MINE.started = true; league(l); });
   };
   on('h', home);
 }
@@ -299,7 +441,8 @@ function rename(l) {
 }
 function rows(list, right) {
   return '<ul>' + list.map(function (r) {
-    return '<li class="row' + (r.you ? ' you' : '') + '"><span>' + (r.place ? r.place + '. ' : '') + esc(r.nickname) + (r.you ? ' (you)' : '') + '</span><span>' + right(r) + '</span></li>';
+    return '<li class="row' + (r.you ? ' you' : '') + '"><span>' + (r.place ? r.place + '. ' : '') + esc(r.nickname) + (r.you ? ' (you)' : '') + (r.crown ? ' <span role="img" aria-label="Won last week">👑</span>' : '') +
+      (r.streak > 1 ? ' <small class="streak" aria-label="' + r.streak + ' days in a row">🔥 ' + r.streak + '</small>' : '') + '</span><span>' + right(r) + '</span></li>';
   }).join('') + '</ul>';
 }
 function league(l) {
@@ -307,6 +450,7 @@ function league(l) {
     var alone = t.today.length === 1;
     show('<div class="sign"><i>' + people(t.today.length) + '</i><b>' + esc(t.name) + '</b></div>' +
       (alone ? '<p>It’s just you so far. Send the link round and get the slagging started.</p>' : '') +
+      (t.champions && t.champions.length ? '<p class="champ">👑 Last week’s winner: <b>' + t.champions.map(esc).join('</b> and <b>') + '</b></p>' : '') +
       '<button class="' + (alone ? '' : 's') + '" id="in">Invite people</button>' +
       '<h2>Today</h2>' + (t.open ? '' : '<p>Finish today’s seven to see the scores.</p>') +
       rows(t.today, function (r) { return r.points !== null ? '<b>' + r.points.toLocaleString('en-IE') + '</b>' : r.played ? 'Played' : 'Not yet'; }) +
@@ -326,6 +470,54 @@ function league(l) {
     });
   }, function (e) { if (e.said) home(); else stuck(function () { league(l); }); });
 }
+/* ---------- moving to another phone ---------- */
+var MOVE_WRONG = {
+  bad_code: 'That code doesn’t work. They run out after 15 minutes and only work once, so get a new one on your old phone.',
+  same_phone: 'That’s this phone’s own code. Type it in on the other one.',
+  nothing_to_move: 'There’s nothing to move yet. Play a game first.'
+};
+function moving() {
+  show('<h2>Move to another phone</h2><p>Bring your nickname, scores, leagues and streak with you. It works for a computer or a different browser too.</p>' +
+    '<h2>1. On the one you’ve been playing on</h2><button id="gc">Get a code</button><p class="bad" id="bad1" role="alert" hidden></p>' +
+    '<h2>2. On the new one</h2><form id="f"><label>Your code<input id="mc" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-2345"></label>' +
+    '<p class="bad" id="bad" role="alert" hidden></p><button class="s" id="go">Use the code</button></form><button class="s" id="h">Back to start</button>');
+  on('h', home);
+  function oops(id, e) { var b = document.getElementById(id); if (b) { b.textContent = MOVE_WRONG[e.message] || 'Couldn’t reach the game. Try again.'; b.hidden = false; } }
+  on('gc', function () {
+    var b = document.getElementById('gc'); b.disabled = true;
+    ask('townies_move_code', {}).then(function (c) {
+      show('<h2>Your code</h2><div class="sign"><b class="big code">' + esc(c.code) + '</b><i>good for ' + c.minutes + ' minutes</i></div>' +
+        '<p>On your other phone, open <b>' + esc(location.host) + '</b>, tap <b>Move to another phone</b> and type this in. It works once.</p>' +
+        '<p>Don’t give it to anyone else. Whoever has it can play as you.</p><button class="s" id="h">Done</button>');
+      say('Your code is ' + c.code.split('').join(' '));
+      on('h', home);
+    }, function (e) { b.disabled = false; oops('bad1', e); });
+  });
+  document.getElementById('f').onsubmit = function (e) {
+    e.preventDefault();
+    var code = val('mc');
+    if (code.replace(/[^a-z0-9]/gi, '').length !== 8) { oops('bad', { message: 'bad_code' }); return; }
+    if (G.rounds.length || G.streak || MINE.nickname) replacing(code); else use(code, oops);
+  };
+}
+/* This phone has a game of its own, so say what happens to it before going any further. */
+function replacing(code) {
+  show('<h2>Replace what’s on this phone?</h2><p>' + (MINE.nickname ? 'You’re playing here as <b>' + esc(MINE.nickname) + '</b>. ' : 'You’ve already played on this phone. ') +
+    'If you carry on, the scores, nickname and leagues from this phone are deleted for good, and you’ll play as you do on the other one.</p><p class="bad" id="bad" role="alert" hidden></p>' +
+    '<button id="y" class="no">Replace them</button><button class="s" id="n">Keep what’s here</button>');
+  on('n', home);
+  on('y', function () { document.getElementById('y').disabled = true; use(code, function (id, e) { moving(); setTimeout(function () { var b = document.getElementById('bad'); b.textContent = MOVE_WRONG[e.message] || 'Couldn’t reach the game. Try again.'; b.hidden = false; }); }); });
+}
+function use(code, oops) {
+  var b = document.getElementById('go'); if (b) b.disabled = true;
+  ask('townies_move_in', { p_code: code }).then(function (m) {
+    ME = m.player;
+    try { localStorage.setItem('townies-player', ME); } catch (e) {}
+    say('You’re all moved over.');
+    home();
+  }, function (e) { if (b) b.disabled = false; oops('bad', e); });
+}
+
 /* Reached from the privacy page. */
 function forget() {
   DELETE = false;
