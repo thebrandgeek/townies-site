@@ -62,7 +62,9 @@ function ask(fn, body, n, anon) {
 
 /* ---------- drawing ---------- */
 function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
-function show(h) { V.innerHTML = h; window.scrollTo(0, 0); }
+/* SCREEN changes each time something new is shown, so a slow answer can't barge in on what came after it. */
+var SCREEN = 0;
+function show(h) { SCREEN++; V.style.pointerEvents = ''; V.innerHTML = h; window.scrollTo(0, 0); }
 function on(id, f) { var e = document.getElementById(id); if (e) e.onclick = f; }
 function say(s) { SAY.textContent = s; }
 function sign(t) { return '<div class="sign"><i lang="ga">' + esc(t.irish) + '</i><b>' + esc(t.name) + '</b>' + (t.county ? '<i>Co. ' + esc(t.county) + '</i>' : '') + '</div>'; }
@@ -100,22 +102,26 @@ var DELETE = /[?&]delete\b/.test(location.search);
 var INVITE = (location.search.match(/[?&]league=([0-9a-f]{10})\b/) || [])[1];
 
 function home() {
+  var at = SCREEN;
+  V.style.pointerEvents = 'none';        /* no tapping on the old screen while the next one loads */
   Promise.all([ask('townies_today', {}),
     ask('townies_my_leagues', {}).catch(function () { return MINE; })]).then(function (a) {
+    if (at !== SCREEN) return;
     var g = G = a[0];
     MINE = a[1];
     if (DELETE) { forget(); return; }
     if (INVITE) { invited(); return; }
-    var n = g.rounds.length;
+    var n = g.rounds.length, stranger = !n && !g.streak && !MINE.nickname;
     show(LOGO + '<h2>No. ' + g.number + ': ' + esc(g.theme) + '</h2>' +
       (n && !g.finished ? '<p>You’ve ' + n + ' of 7 done, with ' + g.total + ' points so far.</p>'
         : '<p>Seven towns. Drop a pin on the map where you think each one is. You get ' + SECS + ' seconds, and quicker is worth more. Leave the page while the clock is running and you get zero.</p>') +
       (!g.finished && g.streak > 1 ? '<p>🔥 <b>You’re on a ' + g.streak + '-day streak.</b> Finish today’s seven to keep it.</p>' : '') +
-      '<button id="a">' + (g.finished ? 'See my score: ' + g.total : n ? 'Carry on' : 'Play today’s seven') + '</button>' + leagueList() + '<a class="link" href="privacy.html">Privacy: what we keep about you, and credits</a><button class="link" id="mv">Move to another phone</button>' + ABOUT);
+      '<button id="a">' + (g.finished ? 'See my score: ' + g.total : n ? 'Carry on' : 'Play today’s seven') + '</button>' +
+      (stranger ? '<button class="link" id="mv">Played before? Get your name and scores back</button>' : '') + leagueList() + '<a class="link" href="privacy.html">Privacy: what we keep about you, and credits</a>' + (stranger ? '' : '<button class="link" id="mv">Move to another phone or browser</button>') + ABOUT);
     on('mv', moving);
     on('a', g.finished ? end : ready);
     wireLeagues();
-  }, function () { stuck(home); });
+  }, function () { if (at === SCREEN) stuck(home); });
 }
 function ready() {
   show('<h2>Ready?</h2><p>The clock starts as soon as you tap.</p><p>To be more exact, pinch or scroll to zoom, or tap + to zoom in on your pin.</p><button id="n">Start the clock</button>');
@@ -359,7 +365,7 @@ var WRONG = {
   name_length: 'That one doesn’t fit. Nicknames are 2 to 14 letters, league names 2 to 30.',
   name_letters: 'Letters, numbers, emojis and the odd dash only, please.',
   name_rude: 'Ah here. Pick another name.',
-  name_taken: 'Someone in the league has that nickname already. Try another.',
+  name_taken: 'Someone in the league has that nickname already. Is it you, from another phone or browser? If not, try another.',
   too_many: 'That’s plenty of leagues for now.',
   league_full: 'That league is full.',
   no_league: 'That league link doesn’t work. Ask for a new one.'
@@ -380,12 +386,13 @@ function wireLeagues() {
   on('nl', startLeague);
 }
 function nameBox(hint) {
-  return '<label>Your nickname<input id="nick" maxlength="200" autocomplete="nickname" value="' + esc(MINE.nickname || '') + '"></label><p>' + hint + ' <a href="privacy.html" target="_blank" rel="noopener">What we keep about you</a></p><p class="bad" id="bad" role="alert" hidden></p>';
+  return '<label>Your nickname<input id="nick" maxlength="200" autocomplete="nickname" value="' + esc(MINE.nickname || '') + '"></label><p>' + hint + ' <a href="privacy.html" target="_blank" rel="noopener">What we keep about you</a></p><p class="bad" id="bad" role="alert" hidden></p><button type="button" class="s" id="me" hidden>Yes, that’s me</button>';
 }
 /* Sends a form, and puts any problem under the boxes in plain English. */
 function submit(fn, body, then) {
-  var b = document.getElementById('go'), bad = document.getElementById('bad'), was = b.textContent;
-  b.disabled = true; bad.hidden = true;
+  var b = document.getElementById('go'), bad = document.getElementById('bad'), was = b.textContent, me = document.getElementById('me');
+  b.disabled = true; bad.hidden = me.hidden = true;
+  me.onclick = moving;
   ask(fn, body).then(function (l) {
     MINE.nickname = body.p_nickname.trim() || MINE.nickname;
     MINE.leagues = MINE.leagues.filter(function (x) { return x.code !== l.code; }).concat(l);
@@ -393,6 +400,7 @@ function submit(fn, body, then) {
   }, function (e) {
     b.disabled = false; b.textContent = was;
     bad.textContent = WRONG[e.message] || 'Couldn’t reach the game. Try again.'; bad.hidden = false;
+    me.hidden = e.message !== 'name_taken';
   });
 }
 function val(id) { return document.getElementById(id).value; }
@@ -402,7 +410,7 @@ function startLeague() {
     '<button id="go">Start the league</button></form><button class="s" id="h">Back to start</button>');
   document.getElementById('f').onsubmit = function (e) {
     e.preventDefault();
-    submit('townies_start_league', { p_nickname: val('nick'), p_name: val('ln') }, function (l) { MINE.started = true; league(l); });
+    submit('townies_start_league', { p_nickname: val('nick'), p_name: val('ln') }, function (l) { MINE.started = true; league(l, true); });
   };
   on('h', home);
 }
@@ -419,7 +427,7 @@ function invited() {
       '<button id="go">Join the league</button></form><button class="s" id="h">Not now</button>');
     document.getElementById('f').onsubmit = function (e) {
       e.preventDefault();
-      submit('townies_join_league', { p_nickname: val('nick'), p_code: code }, league);
+      submit('townies_join_league', { p_nickname: val('nick'), p_code: code }, function (l) { league(l, true); });
     };
     on('h', home);
   }, function (e) {
@@ -445,11 +453,16 @@ function rows(list, right) {
       (r.streak > 1 ? ' <small class="streak" aria-label="' + r.streak + ' days in a row">🔥 ' + r.streak + '</small>' : '') + '</span><span>' + right(r) + '</span></li>';
   }).join('') + '</ul>';
 }
-function league(l) {
+/* fresh: they've just started or joined it. */
+function league(l, fresh) {
+  var at = SCREEN;
+  V.style.pointerEvents = 'none';        /* no tapping on the old screen while the next one loads */
   ask('townies_league', { p_code: l.code }).then(function (t) {
+    if (at !== SCREEN) return;
     var alone = t.today.length === 1;
     show('<div class="sign"><i>' + people(t.today.length) + '</i><b>' + esc(t.name) + '</b></div>' +
       (alone ? '<p>It’s just you so far. Send the link round and get the slagging started.</p>' : '') +
+      (fresh ? '<p id="tip">Townies remembers you in this browser only, so open it the same way each time.</p>' : '') +
       (t.champions && t.champions.length ? '<p class="champ">👑 Last week’s winner: <b>' + t.champions.map(esc).join('</b> and <b>') + '</b></p>' : '') +
       '<button class="' + (alone ? '' : 's') + '" id="in">Invite people</button>' +
       '<h2>Today</h2>' + (t.open ? '' : '<p>Finish today’s seven to see the scores.</p>') +
@@ -468,18 +481,18 @@ function league(l) {
       on('n', function () { league(l); });
       on('y', function () { ask('townies_leave_league', { p_code: l.code }).then(home, function () { stuck(home); }); });
     });
-  }, function (e) { if (e.said) home(); else stuck(function () { league(l); }); });
+  }, function (e) { if (at !== SCREEN) return; if (e.said) home(); else stuck(function () { league(l); }); });
 }
-/* ---------- moving to another phone ---------- */
+/* ---------- moving to another phone or browser ---------- */
 var MOVE_WRONG = {
-  bad_code: 'That code doesn’t work. They run out after 15 minutes and only work once, so get a new one on your old phone.',
-  same_phone: 'That’s this phone’s own code. Type it in on the other one.',
-  nothing_to_move: 'There’s nothing to move yet. Play a game first.'
+  bad_code: 'That code doesn’t work. They run out after 15 minutes and only work once, so get a new one where you played before.',
+  same_phone: 'That code is from this browser. Type it in on the other one.',
+  nothing_to_move: 'There’s nothing of yours saved in this browser. Get the code where you played before.'
 };
 function moving() {
-  show('<h2>Move to another phone</h2><p>Bring your nickname, scores, leagues and streak with you. It works for a computer or a different browser too.</p>' +
-    '<h2>1. On the one you’ve been playing on</h2><button id="gc">Get a code</button><p class="bad" id="bad1" role="alert" hidden></p>' +
-    '<h2>2. On the new one</h2><form id="f"><label>Your code<input id="mc" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-2345"></label>' +
+  show('<h2>Move to another phone or browser</h2><p>Townies remembers you in the browser you first played in. A code brings your nickname, scores, leagues and streak to another one.</p>' +
+    '<h2>1. Where you played before</h2><p>Open Townies the way you did the first time, such as from the link in WhatsApp. Then come to this page and get a code.</p><button id="gc">Get a code</button><p class="bad" id="bad1" role="alert" hidden></p>' +
+    '<h2>2. Where you want to play now</h2><form id="f"><label>Your code<input id="mc" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-2345"></label>' +
     '<p class="bad" id="bad" role="alert" hidden></p><button class="s" id="go">Use the code</button></form><button class="s" id="h">Back to start</button>');
   on('h', home);
   function oops(id, e) { var b = document.getElementById(id); if (b) { b.textContent = MOVE_WRONG[e.message] || 'Couldn’t reach the game. Try again.'; b.hidden = false; } }
@@ -487,7 +500,7 @@ function moving() {
     var b = document.getElementById('gc'); b.disabled = true;
     ask('townies_move_code', {}).then(function (c) {
       show('<h2>Your code</h2><div class="sign"><b class="big code">' + esc(c.code) + '</b><i>good for ' + c.minutes + ' minutes</i></div>' +
-        '<p>On your other phone, open <b>' + esc(location.host) + '</b>, tap <b>Move to another phone</b> and type this in. It works once.</p>' +
+        '<p>On your other phone or browser, open <b>' + esc(location.host) + '</b>. Tap <b>Played before?</b> or <b>Move to another phone or browser</b>, and type this in. It works once.</p>' +
         '<p>Don’t give it to anyone else. Whoever has it can play as you.</p><button class="s" id="h">Done</button>');
       say('Your code is ' + c.code.split('').join(' '));
       on('h', home);
@@ -502,8 +515,8 @@ function moving() {
 }
 /* This phone has a game of its own, so say what happens to it before going any further. */
 function replacing(code) {
-  show('<h2>Replace what’s on this phone?</h2><p>' + (MINE.nickname ? 'You’re playing here as <b>' + esc(MINE.nickname) + '</b>. ' : 'You’ve already played on this phone. ') +
-    'If you carry on, the scores, nickname and leagues from this phone are deleted for good, and you’ll play as you do on the other one.</p><p class="bad" id="bad" role="alert" hidden></p>' +
+  show('<h2>Replace what’s here?</h2><p>' + (MINE.nickname ? 'You’re playing here as <b>' + esc(MINE.nickname) + '</b>. ' : 'You’ve already played here. ') +
+    'If you carry on, the scores, nickname and leagues saved in this browser are deleted for good, and you’ll play as you do on the other one.</p><p class="bad" id="bad" role="alert" hidden></p>' +
     '<button id="y" class="no">Replace them</button><button class="s" id="n">Keep what’s here</button>');
   on('n', home);
   on('y', function () { document.getElementById('y').disabled = true; use(code, function (id, e) { moving(); setTimeout(function () { var b = document.getElementById('bad'); b.textContent = MOVE_WRONG[e.message] || 'Couldn’t reach the game. Try again.'; b.hidden = false; }); }); });
