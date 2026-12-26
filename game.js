@@ -83,6 +83,22 @@ function dist(o) {
   return o.km < 1 ? 'Bang on' : Math.round(o.km) + ' km off';
 }
 /* Days in a row with all seven finished. The server counts them; finishing today's game adds one. */
+/* A challenge link carries the day's number and a score to beat: ?beat=5-4321. It only counts on that day. */
+var BEAT = location.search.match(/[?&]beat=(\d{1,5})-(\d{1,4})\b/);
+function toBeat() { return BEAT && +BEAT[1] === G.number && +BEAT[2] <= 7000 ? +BEAT[2] : null; }
+function pts(n) { return n.toLocaleString('en-IE') + (n === 1 ? ' point' : ' points'); }
+function challenged() {
+  var b = toBeat();
+  return b === null || G.finished ? '' : '<div class="nudge"><h2>You’ve been challenged</h2><p>The score to beat today is <b>' + pts(b) + '</b>. You get the same seven towns.</p></div>';
+}
+function verdict() {
+  var b = toBeat();
+  return b === null ? '' : '<p><b>' + (G.total > b ? 'You won the challenge by ' + pts(G.total - b) + '.' : G.total === b ? 'You drew the challenge.' : 'You lost the challenge by ' + pts(b - G.total) + '.') + '</b></p>';
+}
+function challengeText() {
+  return '📍 *I got ' + G.total.toLocaleString('en-IE') + ' in Townies today. Beat that!*\n\n' + dots(G.rounds) + '\nNo. ' + G.number + ': ' + G.theme + (G.streak > 1 ? '\n🔥 ' + G.streak + '-day streak' : '') +
+    '\n\nSame seven Irish towns, 15 seconds each:\n' + HERE + '?beat=' + G.number + '-' + G.total;
+}
 function streakLine() {
   var n = G.streak;
   return !n ? '' : '<p>' + (n > 1 ? '🔥 <b>' + n + ' days in a row.</b> Play tomorrow to make it ' + (n + 1) + '.' : '🔥 <b>Day 1 of your streak.</b> Play tomorrow to keep it going.') + '</p>';
@@ -105,23 +121,34 @@ function home() {
   var at = SCREEN;
   V.style.pointerEvents = 'none';        /* no tapping on the old screen while the next one loads */
   Promise.all([ask('townies_today', {}),
-    ask('townies_my_leagues', {}).catch(function () { return MINE; })]).then(function (a) {
+    ask('townies_my_leagues', {}).catch(function () { return MINE; }),
+    ask('townies_top_ten', {}).catch(function () { return null; })]).then(function (a) {
     if (at !== SCREEN) return;
     var g = G = a[0];
     MINE = a[1];
     if (DELETE) { forget(); return; }
     if (INVITE) { invited(); return; }
     var n = g.rounds.length, stranger = !n && !g.streak && !MINE.nickname;
-    show(LOGO + '<h2>No. ' + g.number + ': ' + esc(g.theme) + '</h2>' +
+    show(LOGO + challenged() + topTen(a[2]) + '<h2>No. ' + g.number + ': ' + esc(g.theme) + '</h2>' +
       (n && !g.finished ? '<p>You’ve ' + n + ' of 7 done, with ' + g.total + ' points so far.</p>'
         : '<p>Seven towns. Drop a pin on the map where you think each one is. You get ' + SECS + ' seconds, and quicker is worth more. Leave the page while the clock is running and you get zero.</p>') +
       (!g.finished && g.streak > 1 ? '<p>🔥 <b>You’re on a ' + g.streak + '-day streak.</b> Finish today’s seven to keep it.</p>' : '') +
       '<button id="a">' + (g.finished ? 'See my score: ' + g.total : n ? 'Carry on' : 'Play today’s seven') + '</button>' +
       (stranger ? '<button class="link" id="mv">Played before? Get your name and scores back</button>' : '') + leagueList() + '<a class="link" href="privacy.html">Privacy: what we keep about you, and credits</a>' + (stranger ? '' : '<button class="link" id="mv">Move to another phone or browser</button>') + ABOUT);
     on('mv', moving);
+    if (a[2]) { on('tt', function () { share('tt', topTenText(a[2])); }); picture(a[2], 'ttp'); }
     on('a', g.finished ? end : ready);
     wireLeagues();
   }, function () { if (at === SCREEN) stuck(home); });
+}
+/* Yesterday's top 10, settled at midnight. The server says who's in it, and only tells them. */
+function nth(n) { return n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'); }
+function topTen(t) {
+  return !t ? '' : '<div class="nudge"><h2>🏆 You made the top 10!</h2><p>You came <b>' + nth(t.place) + '</b> of ' + t.players.toLocaleString('en-IE') + ' players yesterday, with ' + t.total.toLocaleString('en-IE') + ' points. Go on, tell everyone.</p>' +
+    '<button id="ttp" hidden>Share the picture</button><button class="s" id="tt">Share it as a message</button></div>';
+}
+function topTenText(t) {
+  return '🏆 *I made the top 10 in Townies*\n\n' + nth(t.place) + ' of ' + t.players.toLocaleString('en-IE') + ' players in No. ' + t.number + ': ' + t.theme + '\n' + dots(t.rounds) + '\n*' + t.total.toLocaleString('en-IE') + '* out of 7,000\n\nThink you could beat me? Seven new towns today:\n' + HERE;
 }
 function ready() {
   show('<h2>Ready?</h2><p>The clock starts as soon as you tap.</p><p>To be more exact, pinch or scroll to zoom, or tap + to zoom in on your pin.</p><button id="n">Start the clock</button>');
@@ -279,15 +306,16 @@ function message(link) {
     '\n\nThink you know Ireland better? You get the same seven towns:\n' + (link || HERE);
 }
 function end() {
-  var txt = message();
-  show('<div class="sign"><i>No. ' + G.number + ', ' + esc(G.theme) + '</i><b class="big">' + G.total + '</b><i>out of 7,000</i></div><p id="all" hidden></p>' + streakLine() + '<ul>' +
+  var txt = challengeText();
+  show('<div class="sign"><i>No. ' + G.number + ', ' + esc(G.theme) + '</i><b class="big">' + G.total + '</b><i>out of 7,000</i></div><p id="all" hidden></p>' + verdict() + streakLine() +
+    '<div class="nudge"><h2>Challenge someone to beat you</h2><p>Send them your score. They get the same seven towns, and it won’t give away the answers.</p><a class="btn" id="wa" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(txt) + '">Challenge them on WhatsApp</a><button class="s" id="sh">Send it another way</button><button class="s" id="pic" hidden>Share a picture</button></div><h2>Your seven towns</h2><ul>' +
     G.rounds.map(function (o) { return '<li class="row"><span>' + esc(o.name) + (o.county ? '<br><small>Co. ' + esc(o.county) + '</small>' : '') + '</span><span>' + dist(o) + ' <b>+' + o.points + '</b></span></li>'; }).join('') +
-    '</ul>' + (G.link ? '<p>' + esc(G.link) + '</p>' : '') + '<button id="sh">Share my score</button><button class="s" id="pic" hidden>Share a picture</button>' + leagueList(true) + '<button class="s" id="h">Back to start</button><p>Seven new ones tomorrow.</p>' + ABOUT);
+    '</ul>' + (G.link ? '<p>' + esc(G.link) + '</p>' : '') + leagueList(true) + '<button class="s" id="h">Back to start</button><p>Seven new ones tomorrow. The day’s top 10 is settled at midnight, so come back to see if you’re in it.</p>' + ABOUT);
   say(G.total + ' points out of 7,000.');
   on('h', home);
   on('sh', function () { share('sh', txt); });
   wireLeagues();
-  picture();
+  picture(G, 'pic');
   ask('townies_everyone', {}).then(function (e) {
     var p = document.getElementById('all');
     if (!e || !p) return;
@@ -310,8 +338,8 @@ function share(id, txt) {
 
 /* A picture for Instagram, Facebook and the like. Drawn on the phone and never sent to us.
    No town names on it, so it can't spoil the day. The middle is kept clear of where Instagram puts its buttons. */
-function picture() {
-  var g = G, c = document.createElement('canvas'), x = c.getContext('2d'), w = 1080, h = 1920;
+function picture(g, id) {
+  var c = document.createElement('canvas'), x = c.getContext('2d'), w = 1080, h = 1920;
   c.width = w; c.height = h;
   function text(t, y, size, weight, colour, italic) {
     var s = size;
@@ -330,22 +358,29 @@ function picture() {
     x.drawImage(a[0], 100, 330, 880, 352);
     x.fillStyle = '#00603a'; box(100, 740, 880, 470, 34); x.fill();
     x.strokeStyle = '#fff'; x.lineWidth = 7; box(116, 756, 848, 438, 24); x.stroke();
-    text('No. ' + g.number + ': ' + g.theme, 850, 50, 500, '#fff', true);
-    text(g.total.toLocaleString('en-IE'), 1050, 210, 800, '#fff');
-    text('out of 7,000', 1140, 50, 500, '#fff', true);
+    if (g.place) {
+      text('I made the', 850, 58, 500, '#fff', true);
+      text('TOP 10', 1035, 200, 800, '#ffcf1a');
+      text(nth(g.place) + ' of ' + g.players.toLocaleString('en-IE') + ' players', 1140, 58, 800, '#fff');
+    } else {
+      text('No. ' + g.number + ': ' + g.theme, 850, 50, 500, '#fff', true);
+      text(g.total.toLocaleString('en-IE'), 1050, 210, 800, '#fff');
+      text('out of 7,000', 1140, 50, 500, '#fff', true);
+    }
     g.rounds.forEach(function (o, i) {
       x.beginPath(); x.arc(w / 2 + (i - 3) * 118, 1300, 44, 0, 7);
       x.fillStyle = o.km === null ? '#10231b' : o.km < 15 ? '#1f9d4d' : o.km < 50 ? '#ffcf1a' : o.km < 100 ? '#f08a24' : RED; x.fill();
       x.lineWidth = 7; x.strokeStyle = '#fff'; x.stroke();
     });
-    if (g.streak > 1) text('🔥 ' + g.streak + '-day streak', 1440, 60, 800, '#10231b');
+    if (g.place) text('No. ' + g.number + ': ' + g.total.toLocaleString('en-IE') + ' points', 1435, 54, 800, '#10231b');
+    else if (g.streak > 1) text('🔥 ' + g.streak + '-day streak', 1440, 60, 800, '#10231b');
     x.fillStyle = '#ffcf1a'; box(290, 1490, 500, 116, 24); x.fill();
     text('townies.ie', 1569, 64, 800, '#10231b');
     return new Promise(function (ok) { c.toBlob(ok, 'image/png'); });
   }).then(function (blob) {
-    var b = document.getElementById('pic');
+    var b = document.getElementById(id);
     if (!b || !blob) return;
-    var name = 'townies-' + g.number + '.png', file = null;
+    var name = 'townies-' + g.number + (g.place ? '-top-10' : '') + '.png', file = null;
     try { file = new File([blob], name, { type: 'image/png' }); } catch (e) {}
     var can = file && navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia('(pointer:coarse)').matches;
     if (!can) b.textContent = 'Save a picture to share';
@@ -371,15 +406,16 @@ var WRONG = {
   no_league: 'That league link doesn’t work. Ask for a new one.'
 };
 function people(n) { return n === 1 ? '1 player' : n + ' players'; }
+function inviteText(t) { return 'I’ve started a Townies league: ' + t.name + '.\nSeven Irish towns a day, 15 seconds to pin each one. Think you know your own country?\n' + leagueLink(t); }
 function leagueLink(l) { return HERE + '?league=' + l.code; }
 /* On the results, ask anyone who hasn't started a league of their own to start one. */
 function nudgeable() { return MINE.started === undefined ? !MINE.leagues.length : !MINE.started; }
 function leagueList(results) {
-  var nudge = results && nudgeable();
-  return '<h2>Leagues</h2>' + (MINE.leagues.length || nudge ? '' : '<p>Take on the family, the club or the office. Start a league and send them the link.</p>') +
+  var none = !MINE.leagues.length, nudge = none || (results && nudgeable());
+  return '<h2>Leagues</h2>' +
     MINE.leagues.map(function (l, i) { return '<button class="s row" data-l="' + i + '"><span>' + esc(l.name) + '</span><small>' + people(l.members) + '</small></button>'; }).join('') +
-    (nudge ? '<div class="nudge"><h2>Now start one for your own crowd</h2><p>The family, the club, the gang from school. Name it, send them the link, and see who really knows their own country.</p><button id="nl">Start a league</button></div>'
-      : '<button class="s" id="nl">Start a league</button>');
+    (nudge ? '<div class="nudge"><h2>' + (none ? 'Play against your own crowd' : 'Now start one for your own crowd') + '</h2><ol class="steps"><li>Name your league</li><li>Send the link to the group</li><li>See who wins each day</li></ol><button id="nl"' + (results ? '' : ' class="dark"') + '>Start a league</button></div>'
+      : '<button class="s" id="nl">Start ' + (MINE.started ? 'another' : 'a') + ' league</button>');
 }
 function wireLeagues() {
   [].forEach.call(document.querySelectorAll('[data-l]'), function (b) { b.onclick = function () { league(MINE.leagues[b.getAttribute('data-l')]); }; });
@@ -405,9 +441,9 @@ function submit(fn, body, then) {
 }
 function val(id) { return document.getElementById(id).value; }
 function startLeague() {
-  show('<h2>Start a league</h2><form id="f"><label>League name<input id="ln" maxlength="400" autocomplete="off" placeholder="The McGillycuddys"></label>' +
+  show('<h2>Start a league</h2><p>Two names and you’re done. You’ll get a link to send to the group.</p><form id="f"><label>Name your league<input id="ln" maxlength="400" autocomplete="off" placeholder="The McGillycuddys"></label>' +
     nameBox('This is what the others will see. A nickname will do, no need for your full name.') +
-    '<button id="go">Start the league</button></form><button class="s" id="h">Back to start</button>');
+    '<button id="go">Get my link</button></form><button class="s" id="h">Back to start</button>');
   document.getElementById('f').onsubmit = function (e) {
     e.preventDefault();
     submit('townies_start_league', { p_nickname: val('nick'), p_name: val('ln') }, function (l) { MINE.started = true; league(l, true); });
@@ -461,17 +497,17 @@ function league(l, fresh) {
     if (at !== SCREEN) return;
     var alone = t.today.length === 1;
     show('<div class="sign"><i>' + people(t.today.length) + '</i><b>' + esc(t.name) + '</b></div>' +
-      (alone ? '<p>It’s just you so far. Send the link round and get the slagging started.</p>' : '') +
+      (alone ? '<div class="nudge"><h2>' + (fresh ? 'Your league is ready' : 'It’s just you so far') + '</h2><p>Send the link to the group. They tap it, pick a nickname, and they’re in.</p><a class="btn" id="wa" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(inviteText(t)) + '">Send it on WhatsApp</a><button class="s" id="in">Send it another way</button></div>' : '') +
       (fresh ? '<p id="tip">Townies remembers you in this browser only, so open it the same way each time.</p>' : '') +
       (t.champions && t.champions.length ? '<p class="champ">👑 Last week’s winner: <b>' + t.champions.map(esc).join('</b> and <b>') + '</b></p>' : '') +
-      '<button class="' + (alone ? '' : 's') + '" id="in">Invite people</button>' +
+      (alone ? '' : '<button class="s" id="in">Invite people</button>') +
       '<h2>Today</h2>' + (t.open ? '' : '<p>Finish today’s seven to see the scores.</p>') +
       rows(t.today, function (r) { return r.points !== null ? '<b>' + r.points.toLocaleString('en-IE') + '</b>' : r.played ? 'Played' : 'Not yet'; }) +
       (t.open ? '<button id="sh">Share my score with the league</button>' : '<button id="a">' + (G.rounds.length ? 'Carry on' : 'Play today’s seven') + '</button>') +
       '<h2>This week</h2>' + (t.week.length ? rows(t.week, function (r) { return '<small>' + (r.days === 1 ? '1 day' : r.days + ' days') + '</small> <b>' + r.points.toLocaleString('en-IE') + '</b>'; })
         : '<p>No scores to show yet. It starts fresh every Monday.</p>') +
       '<button class="s" id="h">Back to start</button><button class="link" id="cn">Change my nickname</button><button class="link" id="lv">Leave this league</button>');
-    on('in', function () { share('in', 'I’ve started a Townies league: ' + t.name + '.\nSeven Irish towns a day, 15 seconds to pin each one. Think you know your own country?\n' + leagueLink(t)); });
+    on('in', function () { share('in', inviteText(t)); });
     on('sh', function () { share('sh', message(leagueLink(t))); });
     on('a', ready);
     on('h', home);

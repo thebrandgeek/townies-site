@@ -59,3 +59,6 @@ a:focus-visible{outline:3px solid #10231b;outline-offset:2px}
 .streak{display:inline-block;background:#ffcf1a;color:#10231b;border-radius:6px;padding:2px 7px 0;font-weight:800;white-space:nowrap}
 .champ{background:#ffcf1a;border-radius:10px;padding:12px 16px 9px;text-align:center}
 .sign .code{letter-spacing:.06em}
+.steps{padding-left:24px}
+.steps li{background:none;padding:2px 0}
+button.dark{background:#00603a;color:#fff}
