@@ -144,16 +144,16 @@ function home() {
   }, function () { if (at === SCREEN) stuck(home); });
 }
 /* Your place today, overall and in each league. It moves until midnight as others finish.
-   A trophy goes on any league you're leading, once someone else in it has finished too. A draw at the top counts.
+   A trophy goes on any league you're leading, even if you're the first to finish. A draw at the top counts.
    The server sends nothing until you've finished today's seven. */
-function place(n, of) { return of < 2 ? 'First one home today' : nth(n) + ' of ' + of.toLocaleString('en-IE'); }
+function place(n, of) { return of < 2 ? 'First one home' : nth(n) + ' of ' + of.toLocaleString('en-IE'); }
 function places(p) {
   if (!p) return;
   var b = document.getElementById('pl');
-  if (b) { b.textContent = place(p.place, p.players) + (p.players < 2 ? '' : ' so far today'); b.hidden = false; }
+  if (b) { b.textContent = place(p.place, p.players) + (p.players < 2 ? ' today' : ' so far today'); b.hidden = false; }
   [].forEach.call(document.querySelectorAll('[data-l]'), function (e) {
     var l = p.leagues[MINE.leagues[e.getAttribute('data-l')].code];
-    if (l && l.members > 1) e.lastChild.textContent = (l.place === 1 && l.played > 1 ? '🏆 ' : '') + place(l.place, l.played);
+    if (l && l.members > 1) e.lastChild.textContent = (l.place === 1 ? '🏆 ' : '') + place(l.place, l.played);
   });
 }
 /* Yesterday's top 10, settled at midnight. The server says who's in it, and only tells them. */
