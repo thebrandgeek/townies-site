@@ -122,7 +122,8 @@ function home() {
   V.style.pointerEvents = 'none';        /* no tapping on the old screen while the next one loads */
   Promise.all([ask('townies_today', {}),
     ask('townies_my_leagues', {}).catch(function () { return MINE; }),
-    ask('townies_top_ten', {}).catch(function () { return null; })]).then(function (a) {
+    ask('townies_top_ten', {}).catch(function () { return null; }),
+    ask('townies_places', {}).catch(function () { return null; })]).then(function (a) {
     if (at !== SCREEN) return;
     var g = G = a[0];
     MINE = a[1];
@@ -133,16 +134,30 @@ function home() {
       (n && !g.finished ? '<p>You’ve ' + n + ' of 7 done, with ' + g.total + ' points so far.</p>'
         : '<p>Seven towns. Drop a pin on the map where you think each one is. You get ' + SECS + ' seconds, and quicker is worth more. Leave the page while the clock is running and you get zero.</p>') +
       (!g.finished && g.streak > 1 ? '<p>🔥 <b>You’re on a ' + g.streak + '-day streak.</b> Finish today’s seven to keep it.</p>' : '') +
-      '<button id="a">' + (g.finished ? 'See my score: ' + g.total : n ? 'Carry on' : 'Play today’s seven') + '</button>' +
+      '<button id="a">' + (g.finished ? 'See my score: ' + g.total + '<small id="pl" hidden></small>' : n ? 'Carry on' : 'Play today’s seven') + '</button>' +
       (stranger ? '<button class="link" id="mv">Played before? Get your name and scores back</button>' : '') + leagueList() + '<a class="link" href="privacy.html">Privacy: what we keep about you, and credits</a>' + (stranger ? '' : '<button class="link" id="mv">Move to another phone or browser</button>') + ABOUT);
     on('mv', moving);
     if (a[2]) { on('tt', function () { share('tt', topTenText(a[2])); }); picture(a[2], 'ttp'); }
     on('a', g.finished ? end : ready);
     wireLeagues();
+    places(a[3]);
   }, function () { if (at === SCREEN) stuck(home); });
 }
+/* Your place today, overall and in each league. It moves until midnight as others finish.
+   A trophy goes on any league you're leading, once someone else in it has finished too. A draw at the top counts.
+   The server sends nothing until you've finished today's seven. */
+function place(n, of) { return of < 2 ? 'First one home today' : nth(n) + ' of ' + of.toLocaleString('en-IE'); }
+function places(p) {
+  if (!p) return;
+  var b = document.getElementById('pl');
+  if (b) { b.textContent = place(p.place, p.players) + (p.players < 2 ? '' : ' so far today'); b.hidden = false; }
+  [].forEach.call(document.querySelectorAll('[data-l]'), function (e) {
+    var l = p.leagues[MINE.leagues[e.getAttribute('data-l')].code];
+    if (l && l.members > 1) e.lastChild.textContent = (l.place === 1 && l.played > 1 ? '🏆 ' : '') + place(l.place, l.played);
+  });
+}
 /* Yesterday's top 10, settled at midnight. The server says who's in it, and only tells them. */
-function nth(n) { return n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'); }
+function nth(n) { var t = n % 100, u = n % 10; return n.toLocaleString('en-IE') + (t > 10 && t < 14 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th'); }
 function topTen(t) {
   return !t ? '' : '<div class="nudge"><h2>🏆 You made the top 10!</h2><p>You came <b>' + nth(t.place) + '</b> of ' + t.players.toLocaleString('en-IE') + ' players yesterday, with ' + t.total.toLocaleString('en-IE') + ' points. Go on, tell everyone.</p>' +
     '<button id="ttp" hidden>Share the picture</button><button class="s" id="tt">Share it as a message</button></div>';
@@ -316,6 +331,8 @@ function end() {
   on('sh', function () { share('sh', txt); });
   wireLeagues();
   picture(G, 'pic');
+  var at = SCREEN;
+  ask('townies_places', {}).then(function (p) { if (at === SCREEN) places(p); }, function () {});
   ask('townies_everyone', {}).then(function (e) {
     var p = document.getElementById('all');
     if (!e || !p) return;

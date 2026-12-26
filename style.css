@@ -62,3 +62,5 @@ a:focus-visible{outline:3px solid #10231b;outline-offset:2px}
 .steps{padding-left:24px}
 .steps li{background:none;padding:2px 0}
 button.dark{background:#00603a;color:#fff}
+#a small{display:block;margin-top:2px}
+#a small[hidden]{display:none}
